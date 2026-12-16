@@ -1,0 +1,65 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  TEXSIZE: 1024
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project (StarFighter.zip)
+        run: |
+          if [ -f StarFighter.zip ]; then unzip -o StarFighter.zip; else echo "StarFighter.zip not found"; fi
+          ls -la
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Download three.js libs
+        run: |
+          mkdir -p app/src/main/assets/lib
+          cd app/src/main/assets/lib
+          B=https://cdn.jsdelivr.net/npm/three@0.147.0
+          curl -fsSL -O $B/build/three.min.js
+          for f in shaders/CopyShader.js shaders/LuminosityHighPassShader.js postprocessing/EffectComposer.js postprocessing/MaskPass.js postprocessing/ShaderPass.js postprocessing/RenderPass.js postprocessing/UnrealBloomPass.js loaders/GLTFLoader.js; do
+            curl -fsSL -o "$(basename $f)" "$B/examples/js/$f"
+          done
+          ls -la
+
+      - name: Optimize 3D models (compress textures)
+        run: |
+          mkdir -p app/src/main/assets/models
+          if ls models/*.glb >/dev/null 2>&1; then
+            npm install -g @gltf-transform/cli
+            for f in models/*.glb; do
+              n=$(basename "$f")
+              echo "== $n ($(du -h "$f" | cut -f1))"
+              gltf-transform optimize "$f" "app/src/main/assets/models/$n" --compress false --texture-compress webp --texture-size $TEXSIZE || cp "$f" "app/src/main/assets/models/$n"
+            done
+            ls -la app/src/main/assets/models
+          else
+            echo "No models/*.glb found: the game will use basic built-in models"
+          fi
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarFighter-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
