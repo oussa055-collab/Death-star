@@ -41,6 +41,25 @@ jobs:
           done
           ls -la
 
+      - name: Download big models from links (models/links.txt)
+        run: |
+          mkdir -p models
+          if [ -f models/links.txt ]; then
+            pip install gdown
+            while read -r name url; do
+              url=${url%$'\r'}
+              [ -z "$name" ] && continue
+              case "$name" in \#*) continue;; esac
+              url=${url/dl=0/dl=1}
+              echo "Downloading $name"
+              case "$url" in
+                *drive.google.com*) gdown --fuzzy "$url" -O "models/$name" || echo "FAILED: $name" ;;
+                *) curl -fL "$url" -o "models/$name" || echo "FAILED: $name" ;;
+              esac
+            done < models/links.txt
+            ls -la models
+          fi
+
       - name: Optimize 3D models (compress textures)
         run: |
           mkdir -p app/src/main/assets/models
