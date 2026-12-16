@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 
 env:
+  # Taille max des textures des modèles 3D (1024 = fluide, 2048 = plus beau mais plus lourd)
   TEXSIZE: 1024
 
 jobs:
@@ -34,10 +35,19 @@ jobs:
         run: |
           mkdir -p app/src/main/assets/lib
           cd app/src/main/assets/lib
-          B=https://cdn.jsdelivr.net/npm/three@0.147.0
-          curl -fsSL -O $B/build/three.min.js
+          get() {
+            for base in https://cdn.jsdelivr.net/npm/three@0.147.0 https://unpkg.com/three@0.147.0 https://fastly.jsdelivr.net/npm/three@0.147.0; do
+              for i in 1 2 3; do
+                if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 -o "$2" "$base/$1"; then return 0; fi
+                sleep 3
+              done
+            done
+            echo "FAILED to download $1"
+            return 1
+          }
+          get build/three.min.js three.min.js
           for f in shaders/CopyShader.js shaders/LuminosityHighPassShader.js postprocessing/EffectComposer.js postprocessing/MaskPass.js postprocessing/ShaderPass.js postprocessing/RenderPass.js postprocessing/UnrealBloomPass.js loaders/GLTFLoader.js; do
-            curl -fsSL -o "$(basename $f)" "$B/examples/js/$f"
+            get "examples/js/$f" "$(basename $f)"
           done
           ls -la
 
