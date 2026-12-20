@@ -1,6 +1,4 @@
-
 name: Build APK
-
 on:
   push:
   workflow_dispatch:
@@ -11,39 +9,13 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
       - name: Unzip project (StarFighter.zip)
         run: |
-          if [ -f StarFighter.zip ]; then
-            unzip -o StarFighter.zip
-          else
-            echo "StarFighter.zip not found"
-          fi
-          echo "Files after unzip:"
+          if [ -f StarFighter.zip ]; then unzip -o StarFighter.zip; else echo "StarFighter.zip not found"; fi
           ls -la
-
-      - name: Find Android project directory
-        run: |
-          GRADLE_FILE=$(find "$GITHUB_WORKSPACE" \
-            -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -not -path '*/.gradle/*' \
-            -print -quit)
-
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: settings.gradle not found!"
-            find . -maxdepth 4 -type f | head -100
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Android project found: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
 
       - uses: actions/setup-java@v4
         with:
@@ -59,114 +31,75 @@ jobs:
           gradle-version: 8.7
 
       - name: Download three.js libs
-        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p app/src/main/assets/lib
           cd app/src/main/assets/lib
-
           get() {
-            for base in \
-              https://cdn.jsdelivr.net/npm/three@0.147.0 \
-              https://unpkg.com/three@0.147.0 \
-              https://fastly.jsdelivr.net/npm/three@0.147.0; do
-
+            for base in https://cdn.jsdelivr.net/npm/three@0.147.0 https://unpkg.com/three@0.147.0 https://fastly.jsdelivr.net/npm/three@0.147.0; do
               for i in 1 2 3; do
-                if curl -fsSL --retry 3 --retry-all-errors \
-                  --connect-timeout 20 -o "$2" "$base/$1"; then
-                  return 0
-                fi
+                if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 -o "$2" "$base/$1"; then return 0; fi
                 sleep 3
               done
             done
-
             echo "FAILED to download $1"
             return 1
           }
-
           get build/three.min.js three.min.js
-
-          for f in \
-            shaders/CopyShader.js \
-            shaders/LuminosityHighPassShader.js \
-            postprocessing/EffectComposer.js \
-            postprocessing/MaskPass.js \
-            postprocessing/ShaderPass.js \
-            postprocessing/RenderPass.js \
-            postprocessing/UnrealBloomPass.js \
-            loaders/GLTFLoader.js; do
-
-            get "examples/js/$f" "$(basename "$f")"
+          for f in shaders/CopyShader.js shaders/LuminosityHighPassShader.js postprocessing/EffectComposer.js postprocessing/MaskPass.js postprocessing/ShaderPass.js postprocessing/RenderPass.js postprocessing/UnrealBloomPass.js loaders/GLTFLoader.js; do
+            get "examples/js/$f" "$(basename $f)"
           done
-
           ls -la
 
-      - name: Download big models from links
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Download 3D decoders (Draco, Meshopt) - optional
+        run: |
+          cd app/src/main/assets/lib
+          B=https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js
+          mkdir -p draco
+          curl -fsSL --retry 3 --retry-all-errors -o DRACOLoader.js $B/loaders/DRACOLoader.js || echo "DRACOLoader skipped"
+          curl -fsSL --retry 3 --retry-all-errors -o meshopt_decoder.js $B/libs/meshopt_decoder.js || echo "meshopt skipped"
+          for f in draco_decoder.js draco_decoder.wasm draco_wasm_wrapper.js; do
+            curl -fsSL --retry 3 --retry-all-errors -o "draco/$f" "$B/libs/draco/gltf/$f" || echo "$f skipped"
+          done
+          ls -la . draco
+
+      - name: Download big models from links (models/links.txt)
         run: |
           mkdir -p models
-
           if [ -f models/links.txt ]; then
             pip install gdown
-
             while read -r name url; do
               url=${url%$'\r'}
               [ -z "$name" ] && continue
-
-              case "$name" in
-                \#*) continue ;;
-              esac
-
+              case "$name" in \#*) continue;; esac
               url=${url/dl=0/dl=1}
               echo "Downloading $name"
-
               case "$url" in
-                *drive.google.com*)
-                  gdown --fuzzy "$url" -O "models/$name" || echo "FAILED: $name"
-                  ;;
-                *)
-                  curl -fL "$url" -o "models/$name" || echo "FAILED: $name"
-                  ;;
+                *drive.google.com*) gdown --fuzzy "$url" -O "models/$name" || echo "FAILED: $name" ;;
+                *) curl -fL "$url" -o "models/$name" || echo "FAILED: $name" ;;
               esac
             done < models/links.txt
-
             ls -la models
           fi
 
-      - name: Optimize 3D models
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Optimize 3D models (compress textures)
         run: |
           mkdir -p app/src/main/assets/models
-
           if ls models/*.glb >/dev/null 2>&1; then
             npm install -g @gltf-transform/cli
-
             for f in models/*.glb; do
               n=$(basename "$f")
-
               echo "== $n ($(du -h "$f" | cut -f1))"
-
-              gltf-transform optimize "$f" \
-                "app/src/main/assets/models/$n" \
-                --compress false \
-                --texture-compress webp \
-                --texture-size $TEXSIZE \
-                || cp "$f" "app/src/main/assets/models/$n"
+              gltf-transform optimize "$f" "app/src/main/assets/models/$n" --compress false --texture-compress webp --texture-size $TEXSIZE || cp "$f" "app/src/main/assets/models/$n"
             done
-
             ls -la app/src/main/assets/models
           else
-            echo "No models found"
+            echo "No models/*.glb found: the game will use basic built-in models"
           fi
 
       - name: Build debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          echo "Building from: $(pwd)"
-          gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: StarFighter-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          
+          path: app/build/outputs/apk/debug/app-debug.apk
