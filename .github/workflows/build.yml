@@ -73,15 +73,15 @@ jobs:
           done
           ls -la . draco
 
-      - name: Download big models from links (models/links.txt)
+      - name: Copy models from the repo models folder (if any)
         run: |
-          mkdir -p models
-          if [ -f models/links.txt ]; then
-            pip install gdown
-            while read -r name url; do
-              url=${url%$'\r'}
-              [ -z "$name" ] && continue
-              case "$name" in \#*) continue;; esac
-              url=${url/dl=0/dl=1}
-              echo "Downloading $name"
-              case "$url" in
+          mkdir -p app/src/main/assets/models
+          cp -n models/*.glb app/src/main/assets/models/ || echo no glb files in the models folder
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarFighter-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
