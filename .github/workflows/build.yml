@@ -12,94 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip project (StarFighter.zip)
+      - name: Unzip project (finds the Gradle project automatically)
         run: |
-          if [ -f StarFighter.zip ]; then unzip -o StarFighter.zip; else echo "StarFighter.zip not found"; fi
-          ls -la
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.7
-
-      - name: Download three.js libs
-        run: |
-          mkdir -p app/src/main/assets/lib
-          cd app/src/main/assets/lib
-          get() {
-            for base in https://cdn.jsdelivr.net/npm/three@0.147.0 https://unpkg.com/three@0.147.0 https://fastly.jsdelivr.net/npm/three@0.147.0; do
-              for i in 1 2 3; do
-                if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 -o "$2" "$base/$1"; then return 0; fi
-                sleep 3
-              done
-            done
-            echo "FAILED to download $1"
-            return 1
-          }
-          get build/three.min.js three.min.js
-          for f in shaders/CopyShader.js shaders/LuminosityHighPassShader.js postprocessing/EffectComposer.js postprocessing/MaskPass.js postprocessing/ShaderPass.js postprocessing/RenderPass.js postprocessing/UnrealBloomPass.js loaders/GLTFLoader.js; do
-            get "examples/js/$f" "$(basename $f)"
-          done
-          ls -la
-
-      - name: Download 3D decoders (Draco, Meshopt) - optional
-        run: |
-          cd app/src/main/assets/lib
-          B=https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js
-          mkdir -p draco
-          curl -fsSL --retry 3 --retry-all-errors -o DRACOLoader.js $B/loaders/DRACOLoader.js || echo "DRACOLoader skipped"
-          curl -fsSL --retry 3 --retry-all-errors -o meshopt_decoder.js $B/libs/meshopt_decoder.js || echo "meshopt skipped"
-          for f in draco_decoder.js draco_decoder.wasm draco_wasm_wrapper.js; do
-            curl -fsSL --retry 3 --retry-all-errors -o "draco/$f" "$B/libs/draco/gltf/$f" || echo "$f skipped"
-          done
-          ls -la . draco
-
-      - name: Download big models from links (models/links.txt)
-        run: |
-          mkdir -p models
-          if [ -f models/links.txt ]; then
-            pip install gdown
-            while read -r name url; do
-              url=${url%$'\r'}
-              [ -z "$name" ] && continue
-              case "$name" in \#*) continue;; esac
-              url=${url/dl=0/dl=1}
-              echo "Downloading $name"
-              case "$url" in
-                *drive.google.com*) gdown --fuzzy "$url" -O "models/$name" || echo "FAILED: $name" ;;
-                *) curl -fL "$url" -o "models/$name" || echo "FAILED: $name" ;;
-              esac
-            done < models/links.txt
-            ls -la models
+          echo "== Files at repo root:"; ls -la
+          Z=""
+          if [ -f StarFighter.zip ]; then Z="StarFighter.zip"; else Z=$(ls *.zip 2>/dev/null | head -1); fi
+          if [ -z "$Z" ]; then
+            echo "::error::No .zip file found at the repository root. Upload StarFighter.zip to the root of the repo."
+            exit 1
           fi
-
-      - name: Optimize 3D models (compress textures)
-        run: |
-          mkdir -p app/src/main/assets/models
-          if ls models/*.glb >/dev/null 2>&1; then
-            npm install -g @gltf-transform/cli
-            for f in models/*.glb; do
-              n=$(basename "$f")
-              echo "== $n ($(du -h "$f" | cut -f1))"
-              gltf-transform optimize "$f" "app/src/main/assets/models/$n" --compress false --texture-compress webp --texture-size $TEXSIZE || cp "$f" "app/src/main/assets/models/$n"
-            done
-            ls -la app/src/main/assets/models
-          else
-            echo "No models/*.glb found: the game will use basic built-in models"
-          fi
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StarFighter-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          echo "Using zip: $Z"
+          rm -rf _proj && mkdir _proj
+          unzip -oq "$
